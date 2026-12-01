@@ -1,0 +1,257 @@
+openapi: 3.0.3
+info:
+  title: ai-service
+  version: 0.1.0
+  description: |
+    Service d’intelligence artificielle (interne, appelé uniquement par le core-service).
+    Rôle : ingestion des documents (RAG), génération de quiz et de fiches, recommandation.
+
+    Règles du contrat :
+    - Tout contenu généré contient au moins une source (document, page).
+    - La sortie du LLM est validée (Pydantic) avant d’être renvoyée, avec une nouvelle tentative en cas d’échec.
+    - Les quiz et fiches générés sont enregistrés dans MongoDB (collections quizzes et fiches) et renvoyés avec leur identifiant.
+    - Les passages et leurs embeddings sont enregistrés dans PostgreSQL (table chunks, pgvector).
+servers:
+  - url: http://localhost:8001
+    description: Local (Docker Compose)
+tags:
+  - name: Santé
+  - name: Ingestion
+  - name: Génération
+  - name: Recommandation
+
+paths:
+  /health:
+    get:
+      tags: [Santé]
+      summary: Vérifier que le service répond
+      responses:
+        "200":
+          description: Service opérationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  service: {type: string, example: ai-service}
+
+  /ingest:
+    post:
+      tags: [Ingestion]
+      summary: Indexer un document de cours (extraction, découpage, embeddings)
+      description: Le document_id est celui créé par le core-service dans la table documents.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, document_id, module_id]
+              properties:
+                file: {type: string, format: binary, description: Fichier PDF}
+                document_id: {type: integer}
+                module_id: {type: integer}
+      responses:
+        "200":
+          description: Document indexé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestResult"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /documents/{document_id}/chunks:
+    delete:
+      tags: [Ingestion]
+      summary: Supprimer les passages indexés d’un document
+      parameters:
+        - {name: document_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "204":
+          description: Passages supprimés
+
+  /generate/quiz:
+    post:
+      tags: [Génération]
+      summary: Générer un quiz (QCM) sur une notion
+      description: Objectif de performance, 10 questions en moins de 30 secondes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateQuizRequest"
+      responses:
+        "200":
+          description: Quiz généré, validé et enregistré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quiz"
+        "404":
+          $ref: "#/components/responses/NoPassages"
+        "502":
+          $ref: "#/components/responses/GenerationFailed"
+
+  /generate/fiche:
+    post:
+      tags: [Génération]
+      summary: Générer une fiche de révision (ou un résumé) sur une notion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateFicheRequest"
+      responses:
+        "200":
+          description: Fiche générée, validée et enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Fiche"
+        "404":
+          $ref: "#/components/responses/NoPassages"
+        "502":
+          $ref: "#/components/responses/GenerationFailed"
+
+  /recommend:
+    get:
+      tags: [Recommandation]
+      summary: Recommander des ressources pour une notion à lacunes
+      description: Similarité cosinus sur les embeddings, filtrée par niveau.
+      parameters:
+        - {name: notion_id, in: query, required: true, schema: {type: integer}}
+        - {name: level, in: query, required: false, schema: {$ref: "#/components/schemas/Level"}}
+        - {name: k, in: query, required: false, schema: {type: integer, default: 3, minimum: 1, maximum: 10}}
+      responses:
+        "200":
+          description: Ressources triées par pertinence
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Resource"
+
+components:
+  schemas:
+    Level:
+      type: string
+      enum: [gap, in_progress, mastered]
+      description: Niveau de maîtrise (lacune, en cours, maîtrisé)
+
+    Source:
+      type: object
+      required: [document, page]
+      properties:
+        document: {type: string, example: cours_reseaux.pdf}
+        page: {type: integer, minimum: 1, example: 12}
+
+    IngestResult:
+      type: object
+      required: [document_id, status, chunks_count]
+      properties:
+        document_id: {type: integer}
+        status: {type: string, enum: [indexed, error]}
+        chunks_count: {type: integer, description: Nombre de passages indexés}
+        pages_count: {type: integer}
+
+    GenerateQuizRequest:
+      type: object
+      required: [notion_id]
+      properties:
+        notion_id: {type: integer}
+        n_questions: {type: integer, default: 10, minimum: 1, maximum: 20}
+        difficulty: {type: string, enum: [easy, medium, hard], default: medium}
+
+    QuizQuestion:
+      type: object
+      required: [question, options, correct_index, explanation, source]
+      properties:
+        question: {type: string}
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {type: string}
+        correct_index: {type: integer, minimum: 0, maximum: 3}
+        explanation: {type: string}
+        source: {$ref: "#/components/schemas/Source"}
+
+    Quiz:
+      type: object
+      required: [quiz_id, notion_id, difficulty, questions]
+      properties:
+        quiz_id: {type: string, description: Identifiant MongoDB}
+        notion_id: {type: integer}
+        difficulty: {type: string, enum: [easy, medium, hard]}
+        questions:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/QuizQuestion"}
+
+    GenerateFicheRequest:
+      type: object
+      required: [notion_id]
+      properties:
+        notion_id: {type: integer}
+        type: {type: string, enum: [fiche, resume], default: fiche}
+
+    Fiche:
+      type: object
+      required: [fiche_id, notion_id, type, content, sources]
+      properties:
+        fiche_id: {type: string, description: Identifiant MongoDB}
+        notion_id: {type: integer}
+        type: {type: string, enum: [fiche, resume]}
+        content:
+          type: object
+          properties:
+            definitions: {type: array, items: {type: string}}
+            key_points: {type: array, items: {type: string}}
+            common_mistakes: {type: array, items: {type: string}}
+            summary: {type: string, description: Utilisé seulement pour le type resume}
+        sources:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/Source"}
+
+    Resource:
+      type: object
+      required: [resource_id, title, source_type, score]
+      properties:
+        resource_id: {type: integer}
+        notion_id: {type: integer}
+        title: {type: string}
+        url: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        level: {$ref: "#/components/schemas/Level"}
+        source_type: {type: string, enum: [course_extract, admin_reference]}
+        score: {type: number, description: Similarité cosinus entre 0 et 1}
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, example: generation_failed}
+        message: {type: string}
+
+  responses:
+    InvalidRequest:
+      description: Requête invalide
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NoPassages:
+      description: Aucun passage indexé pour cette notion
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    GenerationFailed:
+      description: Le LLM n’a pas fourni de sortie valide après les nouvelles tentatives, ou l’API LLM est indisponible
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}

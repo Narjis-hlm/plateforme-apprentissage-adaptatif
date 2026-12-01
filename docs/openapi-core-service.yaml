@@ -1,0 +1,649 @@
+openapi: 3.0.3
+info:
+  title: core-service
+  version: 0.1.0
+  description: |
+    Service métier, seul point d’entrée du frontend Streamlit.
+    Rôle : authentification, rôles, modules et notions, documents, quiz, tentatives, maîtrise, parcours adaptatif, tableau de bord.
+    Les contenus générés (quiz, fiches) et les recommandations sont demandés à l’ai-service (voir openapi-ai-service.yaml).
+
+    Règles du contrat :
+    - Authentification par jeton JWT (en-tête Authorization: Bearer ...).
+    - Les routes marquées (admin) sont réservées au rôle administrateur (erreur 403 sinon).
+    - Le quiz envoyé à l’apprenant ne contient ni la bonne réponse ni l’explication : ils sont renvoyés avec la correction, après l’envoi de la tentative.
+    - La première tentative d’un apprenant sur une notion sert de test de positionnement.
+servers:
+  - url: http://localhost:8000
+    description: Local (Docker Compose)
+security:
+  - bearerAuth: []
+tags:
+  - name: Santé
+  - name: Authentification
+  - name: Modules et notions
+  - name: Documents
+  - name: Quiz et tentatives
+  - name: Fiches
+  - name: Parcours et progression
+
+paths:
+  /health:
+    get:
+      tags: [Santé]
+      summary: Vérifier que le service répond
+      security: []
+      responses:
+        "200":
+          description: Service opérationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  service: {type: string, example: core-service}
+
+  /auth/register:
+    post:
+      tags: [Authentification]
+      summary: Créer un compte apprenant
+      description: Les comptes administrateur sont créés directement en base (pas d’inscription publique).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RegisterRequest"}
+      responses:
+        "201":
+          description: Compte créé
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "409":
+          description: E-mail déjà utilisé
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /auth/login:
+    post:
+      tags: [Authentification]
+      summary: Se connecter
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginRequest"}
+      responses:
+        "200":
+          description: Connexion réussie
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/me:
+    get:
+      tags: [Authentification]
+      summary: Consulter son profil
+      responses:
+        "200":
+          description: Profil de l’utilisateur connecté
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [Authentification]
+      summary: Modifier son profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name: {type: string}
+                password: {type: string, format: password, minLength: 8}
+      responses:
+        "200":
+          description: Profil mis à jour
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+
+  /modules:
+    get:
+      tags: [Modules et notions]
+      summary: Lister les modules
+      responses:
+        "200":
+          description: Liste des modules
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Module"}
+    post:
+      tags: [Modules et notions]
+      summary: Créer un module (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ModuleCreate"}
+      responses:
+        "201":
+          description: Module créé
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Module"}
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /notions:
+    get:
+      tags: [Modules et notions]
+      summary: Lister les notions (filtrables par module)
+      parameters:
+        - {name: module_id, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200":
+          description: Liste des notions avec leurs prérequis
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Notion"}
+    post:
+      tags: [Modules et notions]
+      summary: Créer une notion et ses prérequis (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotionCreate"}
+      responses:
+        "201":
+          description: Notion créée
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Notion"}
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /documents:
+    get:
+      tags: [Documents]
+      summary: Lister les documents de cours
+      parameters:
+        - {name: module_id, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200":
+          description: Liste des documents
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Document"}
+    post:
+      tags: [Documents]
+      summary: Déposer un document PDF (admin)
+      description: Enregistre le document puis demande son indexation à l’ai-service (POST /ingest).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, module_id]
+              properties:
+                file: {type: string, format: binary, description: Fichier PDF}
+                module_id: {type: integer}
+      responses:
+        "201":
+          description: Document déposé et indexé (ou en erreur, voir status)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /documents/{document_id}:
+    delete:
+      tags: [Documents]
+      summary: Supprimer un document et ses passages indexés (admin)
+      parameters:
+        - {name: document_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "204":
+          description: Document supprimé
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /quizzes/generate:
+    post:
+      tags: [Quiz et tentatives]
+      summary: Générer un quiz sur une notion
+      description: Appelle l’ai-service (POST /generate/quiz) et retire les réponses avant de répondre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GenerateQuizRequest"}
+      responses:
+        "200":
+          description: Quiz prêt à être passé
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QuizPublic"}
+        "502":
+          $ref: "#/components/responses/GenerationFailed"
+
+  /quizzes/{quiz_id}:
+    get:
+      tags: [Quiz et tentatives]
+      summary: Récupérer un quiz existant (sans les réponses)
+      parameters:
+        - {name: quiz_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Quiz
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QuizPublic"}
+        "404":
+          description: Quiz introuvable
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /attempts:
+    post:
+      tags: [Quiz et tentatives]
+      summary: Envoyer les réponses d’un quiz et obtenir la correction
+      description: Corrige, enregistre la tentative dans MongoDB, puis recalcule le score de maîtrise de la notion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AttemptSubmit"}
+      responses:
+        "201":
+          description: Correction immédiate avec explications et nouvelle maîtrise
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AttemptResult"}
+    get:
+      tags: [Quiz et tentatives]
+      summary: Historique des tentatives de l’utilisateur connecté
+      parameters:
+        - {name: notion_id, in: query, required: false, schema: {type: integer}}
+      responses:
+        "200":
+          description: Tentatives, de la plus récente à la plus ancienne
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/AttemptSummary"}
+
+  /fiches/generate:
+    post:
+      tags: [Fiches]
+      summary: Générer une fiche de révision (ou un résumé)
+      description: Appelle l’ai-service (POST /generate/fiche).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notion_id]
+              properties:
+                notion_id: {type: integer}
+                type: {type: string, enum: [fiche, resume], default: fiche}
+      responses:
+        "200":
+          description: Fiche générée avec ses sources
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fiche"}
+        "502":
+          $ref: "#/components/responses/GenerationFailed"
+
+  /mastery:
+    get:
+      tags: [Parcours et progression]
+      summary: Maîtrise de l’utilisateur par notion
+      responses:
+        "200":
+          description: Un score et un niveau par notion
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/MasteryItem"}
+
+  /path/next:
+    get:
+      tags: [Parcours et progression]
+      summary: Prochaine étape du parcours personnalisé
+      description: Notion la plus faible dont les prérequis sont acquis, avec l’activité conseillée (fiche puis quiz de difficulté ajustée).
+      responses:
+        "200":
+          description: Prochaine étape
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NextStep"}
+        "204":
+          description: Toutes les notions sont maîtrisées
+
+  /recommendations:
+    get:
+      tags: [Parcours et progression]
+      summary: Ressources recommandées pour les lacunes de l’utilisateur
+      description: Pour chaque notion en lacune, appelle l’ai-service (GET /recommend, 3 ressources par lacune).
+      responses:
+        "200":
+          description: Ressources groupées par notion
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    notion_id: {type: integer}
+                    notion_name: {type: string}
+                    resources:
+                      type: array
+                      items: {$ref: "#/components/schemas/Resource"}
+
+  /dashboard:
+    get:
+      tags: [Parcours et progression]
+      summary: Données du tableau de bord de progression
+      responses:
+        "200":
+          description: Maîtrise, historique, évolution et notions à retravailler
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Dashboard"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Level:
+      type: string
+      enum: [gap, in_progress, mastered]
+      description: Niveau de maîtrise (lacune, en cours, maîtrisé)
+
+    Source:
+      type: object
+      required: [document, page]
+      properties:
+        document: {type: string, example: cours_reseaux.pdf}
+        page: {type: integer, minimum: 1}
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password, minLength: 8}
+        full_name: {type: string}
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+
+    TokenResponse:
+      type: object
+      required: [access_token, token_type]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, example: bearer}
+
+    User:
+      type: object
+      required: [id, email, role]
+      properties:
+        id: {type: integer}
+        email: {type: string, format: email}
+        full_name: {type: string, nullable: true}
+        role: {type: string, enum: [learner, admin]}
+
+    ModuleCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        description: {type: string}
+
+    Module:
+      allOf:
+        - $ref: "#/components/schemas/ModuleCreate"
+        - type: object
+          required: [id]
+          properties:
+            id: {type: integer}
+
+    NotionCreate:
+      type: object
+      required: [module_id, name]
+      properties:
+        module_id: {type: integer}
+        name: {type: string}
+        description: {type: string}
+        prerequisite_ids:
+          type: array
+          items: {type: integer}
+          description: Identifiants des notions à maîtriser avant celle-ci
+
+    Notion:
+      allOf:
+        - $ref: "#/components/schemas/NotionCreate"
+        - type: object
+          required: [id]
+          properties:
+            id: {type: integer}
+
+    Document:
+      type: object
+      required: [id, module_id, filename, status]
+      properties:
+        id: {type: integer}
+        module_id: {type: integer}
+        filename: {type: string}
+        status: {type: string, enum: [pending, indexed, error]}
+        uploaded_at: {type: string, format: date-time}
+
+    GenerateQuizRequest:
+      type: object
+      required: [notion_id]
+      properties:
+        notion_id: {type: integer}
+        n_questions: {type: integer, default: 10, minimum: 1, maximum: 20}
+        difficulty: {type: string, enum: [easy, medium, hard], default: medium}
+
+    QuizQuestionPublic:
+      type: object
+      required: [question, options]
+      properties:
+        question: {type: string}
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {type: string}
+
+    QuizPublic:
+      type: object
+      required: [quiz_id, notion_id, difficulty, questions]
+      properties:
+        quiz_id: {type: string}
+        notion_id: {type: integer}
+        difficulty: {type: string, enum: [easy, medium, hard]}
+        questions:
+          type: array
+          items: {$ref: "#/components/schemas/QuizQuestionPublic"}
+
+    AttemptSubmit:
+      type: object
+      required: [quiz_id, answers]
+      properties:
+        quiz_id: {type: string}
+        answers:
+          type: array
+          items:
+            type: object
+            required: [question_index, chosen_index]
+            properties:
+              question_index: {type: integer, minimum: 0}
+              chosen_index: {type: integer, minimum: 0, maximum: 3}
+
+    CorrectionItem:
+      type: object
+      required: [question_index, chosen_index, correct_index, correct, explanation, source]
+      properties:
+        question_index: {type: integer}
+        chosen_index: {type: integer}
+        correct_index: {type: integer}
+        correct: {type: boolean}
+        explanation: {type: string}
+        source: {$ref: "#/components/schemas/Source"}
+
+    AttemptResult:
+      type: object
+      required: [attempt_id, score, is_placement, correction, mastery]
+      properties:
+        attempt_id: {type: string}
+        score: {type: number, minimum: 0, maximum: 1}
+        is_placement: {type: boolean, description: Vrai si c’est le premier quiz de l’apprenant sur cette notion}
+        correction:
+          type: array
+          items: {$ref: "#/components/schemas/CorrectionItem"}
+        mastery: {$ref: "#/components/schemas/MasteryItem"}
+
+    AttemptSummary:
+      type: object
+      required: [attempt_id, notion_id, score, created_at]
+      properties:
+        attempt_id: {type: string}
+        quiz_id: {type: string}
+        notion_id: {type: integer}
+        score: {type: number, minimum: 0, maximum: 1}
+        is_placement: {type: boolean}
+        created_at: {type: string, format: date-time}
+
+    MasteryItem:
+      type: object
+      required: [notion_id, score, level]
+      properties:
+        notion_id: {type: integer}
+        notion_name: {type: string}
+        score: {type: number, minimum: 0, maximum: 1}
+        level: {$ref: "#/components/schemas/Level"}
+        updated_at: {type: string, format: date-time}
+
+    NextStep:
+      type: object
+      required: [notion_id, activity, reason]
+      properties:
+        notion_id: {type: integer}
+        notion_name: {type: string}
+        activity: {type: string, enum: [fiche, quiz]}
+        difficulty: {type: string, enum: [easy, medium, hard], description: Pour l’activité quiz}
+        reason: {type: string, example: Notion la plus faible dont les prérequis sont acquis}
+
+    Fiche:
+      type: object
+      required: [fiche_id, notion_id, type, content, sources]
+      properties:
+        fiche_id: {type: string}
+        notion_id: {type: integer}
+        type: {type: string, enum: [fiche, resume]}
+        content:
+          type: object
+          properties:
+            definitions: {type: array, items: {type: string}}
+            key_points: {type: array, items: {type: string}}
+            common_mistakes: {type: array, items: {type: string}}
+            summary: {type: string}
+        sources:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/Source"}
+
+    Resource:
+      type: object
+      required: [resource_id, title, source_type, score]
+      properties:
+        resource_id: {type: integer}
+        notion_id: {type: integer}
+        title: {type: string}
+        url: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        level: {$ref: "#/components/schemas/Level"}
+        source_type: {type: string, enum: [course_extract, admin_reference]}
+        score: {type: number}
+
+    Dashboard:
+      type: object
+      required: [mastery, history, evolution, to_review]
+      properties:
+        mastery:
+          type: array
+          items: {$ref: "#/components/schemas/MasteryItem"}
+        history:
+          type: array
+          items: {$ref: "#/components/schemas/AttemptSummary"}
+        evolution:
+          type: array
+          description: Score moyen par jour, pour le graphique d’évolution
+          items:
+            type: object
+            properties:
+              date: {type: string, format: date}
+              average_score: {type: number}
+        to_review:
+          type: array
+          description: Notions à retravailler (niveau lacune ou en cours)
+          items: {$ref: "#/components/schemas/MasteryItem"}
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+
+  responses:
+    Unauthorized:
+      description: Identifiants invalides ou jeton absent
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: Réservé aux administrateurs
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    GenerationFailed:
+      description: L’ai-service n’a pas pu générer un contenu valide
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}

@@ -1,3 +1,4 @@
+#Collection quizzes (contenus générés)
 {
   "_id": "…",
   "notion_id": 3,
@@ -14,6 +15,7 @@
   ]
 }
 
+#Collection fiches (fiches de révision, et résumés en option)
 {
   "_id": "…",
   "notion_id": 3,
@@ -27,6 +29,7 @@
   "created_at": "2026-…"
 }
 
+#Collection attempts (tentatives)
 {
   "_id": "…",
   "user_id": 7,
@@ -38,8 +41,10 @@
   "created_at": "2026-…"
 }
 
+#Collection events (journal d'apprentissage pour le Learning Analytics)
 { "user_id": 7, "type": "quiz_started", "payload": { "notion_id": 3 }, "timestamp": "2026-…" }
 
+#Collection generation_logs (indispensable pour mesurer le critère « 90 % de format valide »)
 {
   "type": "quiz",
   "notion_id": 3,
