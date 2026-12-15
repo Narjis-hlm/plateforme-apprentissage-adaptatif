@@ -1,2 +1,12 @@
 fastapi
 uvicorn[standard]
+sqlalchemy>=2.0
+psycopg2-binary
+pymongo
+pyjwt
+bcrypt
+httpx
+python-multipart
+pydantic[email]
+pandas
+pytest
