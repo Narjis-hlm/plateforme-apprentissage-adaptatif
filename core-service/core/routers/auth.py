@@ -41,6 +41,8 @@ def read_me(user: User = Depends(get_current_user)):
 def update_me(body: UserUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if body.full_name is not None:
         user.full_name = body.full_name
+    if body.teaching_module is not None:
+        user.teaching_module = body.teaching_module.strip() or None
     if body.password is not None:
         user.password_hash = hash_password(body.password)
     db.commit()

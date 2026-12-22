@@ -35,12 +35,13 @@ class UserOut(BaseModel):
     email: str
     full_name: Optional[str] = None
     role: Literal["learner", "admin"]
+    teaching_module: Optional[str] = None
 
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     password: Optional[str] = Field(default=None, min_length=8, max_length=72)
-
+    teaching_module: Optional[str] = Field(default=None, max_length=200)
 
 class ModuleCreate(BaseModel):
     name: str

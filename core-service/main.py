@@ -8,6 +8,7 @@ from core.database import Base, engine, get_mongo
 from core.errors import register_error_handlers
 from core.routers import auth, catalog, documents, fiches, progress, quizzes
 import core.models  # noqa: F401
+from sqlalchemy import text
 
 log = logging.getLogger("core-service")
 
@@ -17,6 +18,9 @@ def init_databases(retries: int = 30, delay: float = 2.0) -> None:
     for attempt in range(1, retries + 1):
         try:
             Base.metadata.create_all(engine)
+            if engine.dialect.name == "postgresql":
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS teaching_module VARCHAR(200)"))
             break
         except Exception as exc:
             log.warning("PostgreSQL indisponible (%s/%s) : %s", attempt, retries, exc.__class__.__name__)
