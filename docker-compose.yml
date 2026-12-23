@@ -25,6 +25,8 @@ services:
     depends_on:
       - postgres
       - mongo
+    volumes:
+      - uploads:/data/uploads
 
   ai-service:
     build: ./ai-service
@@ -45,3 +47,4 @@ services:
 volumes:
   pgdata:
   mongodata:
+  uploads:

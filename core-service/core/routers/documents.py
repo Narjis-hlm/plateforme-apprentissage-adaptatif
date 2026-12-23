@@ -1,10 +1,13 @@
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core import ai_client
+from core.config import UPLOAD_DIR
 from core.database import get_db
 from core.deps import get_current_user, require_admin
 from core.errors import AppError
@@ -12,6 +15,10 @@ from core.models import Document, Module, User
 from core.schemas import DocumentOut
 
 router = APIRouter(tags=["Documents"])
+
+
+def _file_path(document_id: int) -> Path:
+    return Path(UPLOAD_DIR) / f"{document_id}.pdf"
 
 
 @router.get("/documents", response_model=list[DocumentOut], summary="Lister les documents de cours")
@@ -22,6 +29,18 @@ def list_documents(
     if module_id is not None:
         query = query.where(Document.module_id == module_id)
     return db.scalars(query).all()
+
+
+@router.get("/documents/{document_id}/file", summary="Consulter ou télécharger le PDF d'un document")
+def get_document_file(document_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    doc = db.get(Document, document_id)
+    if doc is None:
+        raise AppError(404, "document_not_found", "Document introuvable")
+    path = _file_path(document_id)
+    if not path.is_file():
+        raise AppError(404, "file_not_available",
+                       "Le fichier d'origine n'est pas disponible (document déposé avant l'activation de la consultation). Déposez-le à nouveau.")
+    return FileResponse(path, media_type="application/pdf", filename=doc.filename, content_disposition_type="inline")
 
 
 @router.post("/documents", status_code=201, response_model=DocumentOut, summary="Déposer un document PDF (admin)")
@@ -42,6 +61,10 @@ def upload_document(
     db.commit()
     db.refresh(doc)
 
+    path = _file_path(doc.id)  # conserve le PDF d'origine pour pouvoir le consulter
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
     try:
         result = ai_client.ingest_document(content, doc.filename, doc.id, module_id)
         doc.status = "indexed" if result.get("status", "indexed") == "indexed" else "error"
@@ -60,4 +83,5 @@ def delete_document(document_id: int, db: Session = Depends(get_db), _: User = D
     ai_client.delete_chunks(document_id)
     db.delete(doc)
     db.commit()
+    _file_path(document_id).unlink(missing_ok=True)
     return Response(status_code=204)
