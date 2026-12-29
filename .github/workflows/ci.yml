@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-service:
+    name: Tests core-service
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: core-service/requirements.txt
+      - run: pip install -r requirements.txt pytest-cov
+      - name: Tests et couverture
+        run: pytest --cov=core --cov-report=term-missing --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couverture-core-service
+          path: core-service/coverage.xml
+
+  ai-service:
+    name: Tests ai-service
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - run: pip install -r requirements.txt pytest-cov
+      - name: Tests et couverture
+        run: pytest --cov=ai --cov-report=term-missing --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couverture-ai-service
+          path: ai-service/coverage.xml
+
+  frontend:
+    name: Vérification du frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: frontend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Le code se compile et les modules s'importent
+        run: |
+          python -m compileall -q .
+          python -c "import api, ui"
+
+  contrat:
+    name: Contrat OpenAPI valide
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install openapi-spec-validator
+      - run: |
+          openapi-spec-validator docs/openapi-core-service.yaml
+          openapi-spec-validator docs/openapi-ai-service.yaml
+
+  images-docker:
+    name: Construction des images Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose build

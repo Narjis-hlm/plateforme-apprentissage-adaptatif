@@ -1,6 +1,7 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -8,20 +9,23 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
 
   mongo:
     image: mongo:7
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
     volumes:
       - mongodata:/data/db
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
 
   core-service:
     build: ./core-service
+    restart: unless-stopped
     env_file: .env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       - postgres
       - mongo
@@ -30,15 +34,17 @@ services:
 
   ai-service:
     build: ./ai-service
+    restart: unless-stopped
     env_file: .env
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     depends_on:
       - postgres
       - mongo
 
   frontend:
     build: ./frontend
+    restart: unless-stopped
     ports:
       - "8501:8501"
     depends_on:
