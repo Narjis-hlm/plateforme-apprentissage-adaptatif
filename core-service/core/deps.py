@@ -24,6 +24,14 @@ def get_current_user(
         raise AppError(401, "unauthorized", "Jeton invalide ou expiré")
     if user is None:
         raise AppError(401, "unauthorized", "Utilisateur introuvable")
+    if not user.is_active:
+        raise AppError(401, "unauthorized", "Compte désactivé")
+    return user
+
+
+def require_teacher(user: User = Depends(get_current_user)) -> User:
+    if user.role != "teacher":
+        raise AppError(403, "forbidden", "Réservé aux enseignants")
     return user
 
 

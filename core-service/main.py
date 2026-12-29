@@ -5,10 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from core.database import Base, engine, get_mongo
+from core.migrations import migrate
 from core.errors import register_error_handlers
-from core.routers import auth, catalog, documents, fiches, progress, quizzes
+from core.routers import admin, auth, catalog, documents, fiches, progress, quizzes
 import core.models  # noqa: F401
-from sqlalchemy import text
 
 log = logging.getLogger("core-service")
 
@@ -18,9 +18,7 @@ def init_databases(retries: int = 30, delay: float = 2.0) -> None:
     for attempt in range(1, retries + 1):
         try:
             Base.metadata.create_all(engine)
-            if engine.dialect.name == "postgresql":
-                with engine.begin() as conn:
-                    conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS teaching_module VARCHAR(200)"))
+            migrate(engine)
             break
         except Exception as exc:
             log.warning("PostgreSQL indisponible (%s/%s) : %s", attempt, retries, exc.__class__.__name__)
@@ -50,5 +48,5 @@ def health():
     return {"status": "ok", "service": "core-service"}
 
 
-for r in (auth.router, catalog.router, documents.router, quizzes.router, fiches.router, progress.router):
+for r in (auth.router, admin.router, catalog.router, documents.router, quizzes.router, fiches.router, progress.router):
     app.include_router(r)

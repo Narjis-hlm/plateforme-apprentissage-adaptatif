@@ -5,7 +5,7 @@ import api
 
 LEVEL_LABELS = {"gap": "🔴 Lacune", "in_progress": "🟠 En cours", "mastered": "🟢 Maîtrisé"}
 DIFFICULTY_LABELS = {"easy": "Facile", "medium": "Moyenne", "hard": "Difficile"}
-ROLE_LABELS = {"learner": "Étudiant", "admin": "Enseignant"}
+ROLE_LABELS = {"learner": "Étudiant", "teacher": "Enseignant", "admin": "Administrateur"}
 STATUS_LABELS = {"indexed": "✅ Indexé", "error": "❌ Erreur", "pending": "⏳ En attente"}
 
 

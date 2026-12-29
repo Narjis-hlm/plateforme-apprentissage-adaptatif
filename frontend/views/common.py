@@ -1,4 +1,4 @@
-"""Pages communes aux deux rôles."""
+"""Pages communes aux trois rôles."""
 import streamlit as st
 
 import api
@@ -7,7 +7,7 @@ import ui
 
 def profil():
     user = api.get("/users/me")
-    is_teacher = user["role"] == "admin"
+    is_teacher = user["role"] == "teacher"
     st.title("Mon profil")
     st.write(f"**E-mail :** {user['email']}")
     st.write(f"**Rôle :** {ui.ROLE_LABELS.get(user['role'], user['role'])}")

@@ -424,7 +424,7 @@ components:
         id: {type: integer}
         email: {type: string, format: email}
         full_name: {type: string, nullable: true}
-        role: {type: string, enum: [learner, admin]}
+        role: {type: string, enum: [learner, teacher, admin]}
 
     ModuleCreate:
       type: object
