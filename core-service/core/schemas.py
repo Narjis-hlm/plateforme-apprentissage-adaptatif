@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 Level = Literal["gap", "in_progress", "mastered"]
 Difficulty = Literal["easy", "medium", "hard"]
+Role = Literal["learner", "teacher", "admin"]
 
 
 class Source(BaseModel):
@@ -34,7 +35,7 @@ class UserOut(BaseModel):
     id: int
     email: str
     full_name: Optional[str] = None
-    role: Literal["learner", "admin"]
+    role: Role
     teaching_module: Optional[str] = None
 
 
@@ -42,6 +43,22 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     password: Optional[str] = Field(default=None, min_length=8, max_length=72)
     teaching_module: Optional[str] = Field(default=None, max_length=200)
+
+class AdminUserOut(UserOut):
+    is_active: bool
+    created_at: Optional[datetime] = None
+
+
+class AdminUserCreate(RegisterRequest):
+    role: Role = "learner"
+    teaching_module: Optional[str] = Field(default=None, max_length=200)
+
+
+class AdminUserUpdate(UserUpdate):
+    email: Optional[EmailStr] = None
+    role: Optional[Role] = None
+    is_active: Optional[bool] = None
+
 
 class ModuleCreate(BaseModel):
     name: str

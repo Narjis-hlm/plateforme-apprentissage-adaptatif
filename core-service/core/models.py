@@ -1,7 +1,8 @@
 """Tables PostgreSQL gérées par le core-service (voir docs/schema_postgresql.dbml)."""
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Table, Text, func
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Table, Text, func, true
+from sqlalchemy import Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.database import Base
@@ -15,6 +16,7 @@ class User(Base):
     full_name: Mapped[str | None] = mapped_column(String)
     role: Mapped[str] = mapped_column(String, nullable=False, default="learner")
     teaching_module: Mapped[str | None] = mapped_column(String(200))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

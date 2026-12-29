@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.deps import get_current_user, require_admin
+from core.deps import get_current_user, require_teacher
 from core.errors import AppError
 from core.models import Module, Notion, User
 from core.schemas import ModuleCreate, ModuleOut, NotionCreate, NotionOut
@@ -28,8 +28,8 @@ def list_modules(db: Session = Depends(get_db), _: User = Depends(get_current_us
     return db.scalars(select(Module).order_by(Module.id)).all()
 
 
-@router.post("/modules", status_code=201, response_model=ModuleOut, summary="Créer un module (admin)")
-def create_module(body: ModuleCreate, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+@router.post("/modules", status_code=201, response_model=ModuleOut, summary="Créer un module (enseignant)")
+def create_module(body: ModuleCreate, db: Session = Depends(get_db), _: User = Depends(require_teacher)):
     module = Module(name=body.name, description=body.description)
     db.add(module)
     db.commit()
@@ -47,8 +47,8 @@ def list_notions(
     return [notion_out(n) for n in db.scalars(query).all()]
 
 
-@router.post("/notions", status_code=201, response_model=NotionOut, summary="Créer une notion et ses prérequis (admin)")
-def create_notion(body: NotionCreate, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+@router.post("/notions", status_code=201, response_model=NotionOut, summary="Créer une notion et ses prérequis (enseignant)")
+def create_notion(body: NotionCreate, db: Session = Depends(get_db), _: User = Depends(require_teacher)):
     if db.get(Module, body.module_id) is None:
         raise AppError(404, "module_not_found", "Module introuvable")
     prerequisites = []

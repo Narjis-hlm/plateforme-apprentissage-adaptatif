@@ -3,7 +3,7 @@ import streamlit as st
 
 import api
 import ui
-from views import admin, common, learner
+from views import admin, common, learner, teacher
 
 st.set_page_config(page_title="Plateforme d’apprentissage adaptatif", page_icon="🎓", layout="wide")
 
@@ -65,8 +65,13 @@ if "token" not in st.session_state:
 user = st.session_state["user"]
 if user["role"] == "admin":
     pages = [
-        st.Page(admin.catalogue, title="Modules et notions", icon="🗂️", url_path="catalogue", default=True),
-        st.Page(admin.documents, title="Documents", icon="📄", url_path="documents"),
+        st.Page(admin.utilisateurs, title="Utilisateurs", icon="👥", url_path="utilisateurs", default=True),
+        st.Page(common.profil, title="Mon profil", icon="👤", url_path="profil"),
+    ]
+elif user["role"] == "teacher":
+    pages = [
+        st.Page(teacher.catalogue, title="Modules et notions", icon="🗂️", url_path="catalogue", default=True),
+        st.Page(teacher.documents, title="Documents", icon="📄", url_path="documents"),
         st.Page(common.profil, title="Mon profil", icon="👤", url_path="profil"),
     ]
 else:

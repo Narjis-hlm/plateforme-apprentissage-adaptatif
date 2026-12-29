@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from core import ai_client
 from core.config import UPLOAD_DIR
 from core.database import get_db
-from core.deps import get_current_user, require_admin
+from core.deps import get_current_user, require_teacher
 from core.errors import AppError
 from core.models import Document, Module, User
 from core.schemas import DocumentOut
@@ -43,12 +43,12 @@ def get_document_file(document_id: int, db: Session = Depends(get_db), _: User =
     return FileResponse(path, media_type="application/pdf", filename=doc.filename, content_disposition_type="inline")
 
 
-@router.post("/documents", status_code=201, response_model=DocumentOut, summary="Déposer un document PDF (admin)")
+@router.post("/documents", status_code=201, response_model=DocumentOut, summary="Déposer un document PDF (enseignant)")
 def upload_document(
     file: UploadFile = File(...),
     module_id: int = Form(...),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(require_teacher),
 ):
     if db.get(Module, module_id) is None:
         raise AppError(404, "module_not_found", "Module introuvable")
@@ -75,8 +75,8 @@ def upload_document(
     return doc
 
 
-@router.delete("/documents/{document_id}", status_code=204, summary="Supprimer un document et ses passages indexés (admin)")
-def delete_document(document_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+@router.delete("/documents/{document_id}", status_code=204, summary="Supprimer un document et ses passages indexés (enseignant)")
+def delete_document(document_id: int, db: Session = Depends(get_db), _: User = Depends(require_teacher)):
     doc = db.get(Document, document_id)
     if doc is None:
         raise AppError(404, "document_not_found", "Document introuvable")
