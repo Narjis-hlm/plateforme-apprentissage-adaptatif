@@ -1,14 +1,12 @@
-from pathlib import Path
 from typing import Optional
-
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
-from fastapi.responses import FileResponse
+from gridfs import GridFS
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core import ai_client
-from core.config import UPLOAD_DIR
-from core.database import get_db
+from core.database import get_db, get_mongo
 from core.deps import get_current_user, require_teacher
 from core.errors import AppError
 from core.models import Document, Module, User
@@ -17,8 +15,9 @@ from core.schemas import DocumentOut
 router = APIRouter(tags=["Documents"])
 
 
-def _file_path(document_id: int) -> Path:
-    return Path(UPLOAD_DIR) / f"{document_id}.pdf"
+def _files() -> GridFS:
+    """PDF d'origine conservés dans MongoDB (le disque d'un conteneur Vercel n'est pas persistant)."""
+    return GridFS(get_mongo(), collection="pdfs")
 
 
 @router.get("/documents", response_model=list[DocumentOut], summary="Lister les documents de cours")
@@ -36,11 +35,13 @@ def get_document_file(document_id: int, db: Session = Depends(get_db), _: User =
     doc = db.get(Document, document_id)
     if doc is None:
         raise AppError(404, "document_not_found", "Document introuvable")
-    path = _file_path(document_id)
-    if not path.is_file():
+    stored = _files().find_one({"_id": document_id})
+    if stored is None:
         raise AppError(404, "file_not_available",
-                       "Le fichier d'origine n'est pas disponible (document déposé avant l'activation de la consultation). Déposez-le à nouveau.")
-    return FileResponse(path, media_type="application/pdf", filename=doc.filename, content_disposition_type="inline")
+                       "Le fichier d'origine n'est pas disponible. Déposez-le à nouveau.")
+    # nom encodé : les accents ne sont pas autorisés tels quels dans un en-tête HTTP
+    disposition = f"inline; filename*=utf-8''{quote(doc.filename)}"
+    return Response(stored.read(), media_type="application/pdf", headers={"Content-Disposition": disposition})
 
 
 @router.post("/documents", status_code=201, response_model=DocumentOut, summary="Déposer un document PDF (enseignant)")
@@ -61,9 +62,8 @@ def upload_document(
     db.commit()
     db.refresh(doc)
 
-    path = _file_path(doc.id)  # conserve le PDF d'origine pour pouvoir le consulter
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
+    _files().delete(doc.id)  # au cas où la base PostgreSQL aurait été recréée
+    _files().put(content, _id=doc.id)  # conserve le PDF d'origine pour pouvoir le consulter
 
     try:
         result = ai_client.ingest_document(content, doc.filename, doc.id, module_id)
@@ -83,5 +83,5 @@ def delete_document(document_id: int, db: Session = Depends(get_db), _: User = D
     ai_client.delete_chunks(document_id)
     db.delete(doc)
     db.commit()
-    _file_path(document_id).unlink(missing_ok=True)
+    _files().delete(document_id)
     return Response(status_code=204)
